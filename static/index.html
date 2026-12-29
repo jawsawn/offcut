@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offcut</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b2422'/%3E%3Cpath d='M12 7H7v18h5M20 7h5v18h-5' fill='none' stroke='%23ffc21a' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <p class="brand">Offcut</p>
+    <button type="button" class="quiet" id="again" hidden>New video</button>
+  </header>
+
+  <main>
+    <!-- Step 1: link, quality, download -->
+    <section id="start">
+      <h1>Download a video, keep the part you want</h1>
+
+      <aside class="setup" id="setup" hidden>
+        <h2>Start Offcut on this computer</h2>
+        <p>The Offcut app does the downloading, and this page is its controls. This page connects by itself once the app is running.</p>
+        <ol>
+          <li><a href="https://github.com/jawsawn/offcut/archive/refs/heads/main.zip">Get Offcut for Windows</a> and unzip it, if you don't have it yet.</li>
+          <li>Double-click <code>start.bat</code>. It needs Python 3.10+ and Node.js 22+.</li>
+          <li>If your browser asks whether this page may reach apps on this device, allow it.</li>
+        </ol>
+      </aside>
+
+      <form id="find" novalidate>
+        <label for="url">Video link</label>
+        <div class="reel">
+          <input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="Paste a link" aria-describedby="sites" autofocus>
+          <button type="submit" class="solid" id="find-button">Find video</button>
+        </div>
+        <p class="sites" id="sites">Works with YouTube, X (Twitter), TikTok and Instagram.</p>
+        <div class="waiting" id="waiting" hidden>
+          <p id="waiting-text"></p>
+          <button type="button" class="quiet" id="stop-waiting">Stop waiting</button>
+        </div>
+        <p class="problem" id="find-problem" role="alert"></p>
+      </form>
+
+      <article class="found" id="found" hidden>
+        <img id="found-image" alt="">
+        <div class="found-text">
+          <h2 id="found-title"></h2>
+          <p class="meta" id="found-meta"></p>
+
+          <form id="download">
+            <fieldset id="post-videos" hidden>
+              <legend>This post has several videos</legend>
+              <div class="choices" id="post-choices"></div>
+            </fieldset>
+            <fieldset id="quality">
+              <legend>Quality</legend>
+              <div class="choices" id="quality-choices"></div>
+              <p class="hint" id="hevc-hint" hidden>HEVC versions can be sharper, but some video players can't open them.</p>
+            </fieldset>
+            <div class="download-actions">
+              <button type="submit" class="solid" id="trim-first" hidden>Trim first</button>
+              <button type="submit" class="solid" id="download-whole">Download</button>
+            </div>
+            <p class="hint" id="trim-hint" hidden>Trim first downloads only the part you keep.</p>
+          </form>
+
+          <div id="progress" hidden>
+            <div class="bar" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" id="bar"><i></i></div>
+            <div class="bar-row">
+              <p id="progress-text"></p>
+              <button type="button" class="quiet" id="cancel-download">Cancel</button>
+            </div>
+          </div>
+          <p class="problem" id="download-problem" role="alert"></p>
+        </div>
+      </article>
+    </section>
+
+    <!-- Step 2: trim and save -->
+    <section id="edit" hidden>
+      <div class="edit-head">
+        <h2 class="edit-title" id="edit-title" tabindex="-1"></h2>
+        <p class="edit-note" id="edit-note" hidden></p>
+      </div>
+
+      <div class="stage"><video id="video" playsinline preload="auto"></video></div>
+
+      <div class="timeline">
+        <div class="strip" id="strip">
+          <div class="frames" id="frames"></div>
+          <div class="shade" id="shade-left"></div>
+          <div class="shade" id="shade-right"></div>
+          <div class="keep" id="keep"></div>
+          <div class="playhead" id="playhead"></div>
+          <div class="handle start" id="handle-start" role="slider" tabindex="0" aria-label="Clip start" aria-valuemin="0"></div>
+          <div class="handle end" id="handle-end" role="slider" tabindex="0" aria-label="Clip end" aria-valuemin="0"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="field">
+          <label for="start-time">Start</label>
+          <input id="start-time" type="text" autocomplete="off" spellcheck="false">
+          <button type="button" class="quiet" id="set-start">Set to current <kbd>I</kbd></button>
+        </div>
+        <div class="transport">
+          <button type="button" class="solid" id="play">Play clip</button>
+          <p><output id="now">0:00.0</output></p>
+        </div>
+        <div class="field right">
+          <label for="end-time">End</label>
+          <input id="end-time" type="text" autocomplete="off" spellcheck="false">
+          <button type="button" class="quiet" id="set-end">Set to current <kbd>O</kbd></button>
+        </div>
+      </div>
+
+      <form class="save" id="save">
+        <fieldset>
+          <legend>Save as</legend>
+          <div class="choices">
+            <label><input type="radio" name="kind" value="mp4" checked><span>MP4 video</span></label>
+            <label id="kind-mp3"><input type="radio" name="kind" value="mp3"><span>MP3 audio</span></label>
+          </div>
+        </fieldset>
+        <fieldset id="cut">
+          <legend>Cut</legend>
+          <div class="choices">
+            <label><input type="radio" name="cut" value="exact" checked><span>Exact</span></label>
+            <label><input type="radio" name="cut" value="quick"><span>Quick</span></label>
+          </div>
+        </fieldset>
+        <p class="hint" id="cut-hint"></p>
+        <div class="save-action">
+          <p class="length">Clip length <output id="length"></output></p>
+          <button type="submit" class="mark" id="save-button">Save clip</button>
+        </div>
+      </form>
+
+      <div id="save-progress" hidden>
+        <div class="bar" role="progressbar" aria-label="Saving clip" aria-valuemin="0" aria-valuemax="100" id="save-bar"><i></i></div>
+        <div class="bar-row">
+          <p id="save-text"></p>
+          <button type="button" class="quiet" id="cancel-save">Cancel</button>
+        </div>
+      </div>
+      <p class="done" id="save-done" role="status"></p>
+      <p class="problem" id="save-problem" role="alert"></p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
