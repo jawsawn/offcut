@@ -29,6 +29,8 @@ STATIC = ROOT / "static"
 PORT = int(os.environ.get("PORT", "5077"))
 # The one other website allowed to use this server: the copy of the page on GitHub Pages.
 HOSTED_PAGE = os.environ.get("OFFCUT_PAGE", "https://jawsawn.github.io")
+# Set on a server: the web address people use. Caddy sits in front of Offcut there, for HTTPS and the password.
+SITE = os.environ.get("OFFCUT_SITE", "").lower()
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 KEEP_SECONDS = 24 * 3600
 THUMBS = 14
@@ -662,7 +664,7 @@ def cut_online(clip, job, start, length, kind, exact):
 def only_this_computer():
     # Blocks other websites from reaching this server through a rebound domain name.
     host = urlparse("//" + request.host).hostname
-    if host not in ("127.0.0.1", "localhost"):
+    if host not in ("127.0.0.1", "localhost") and not (SITE and host == SITE):
         abort(403)
 
 
@@ -820,6 +822,54 @@ def cancel_job(job_id):
     return "", 204
 
 
+def relay(stream, content_type, stopped=lambda: False):
+    """Pass an online video along from wherever the request asks to start.
+
+    YouTube slows one long request to a crawl but answers short ones at full speed,
+    so this turns one long request into a series of short ones.
+    """
+    asked = re.match(r"bytes=(\d+)-", request.headers.get("Range") or "")
+    first = int(asked[1]) if asked else 0
+    ydl = yt_dlp.YoutubeDL(ydl_options())
+
+    def part(at, size):
+        headers = {**(stream.get("http_headers") or {}), "Range": f"bytes={at}-{at + size - 1}"}
+        return ydl.urlopen(Request(stream["url"], headers=headers))
+
+    try:
+        opening = part(first, FIRST_PART)
+        total = int(opening.headers["Content-Range"].rsplit("/", 1)[1])
+    except HTTPError as error:
+        ydl.close()
+        return Response(status=error.status if error.status in (403, 416) else 502)
+    except Exception:
+        ydl.close()
+        return Response(status=502)
+
+    def pour():
+        answer, at, size = opening, first, FIRST_PART
+        try:
+            while True:
+                before = at
+                while data := answer.read(1 << 16):
+                    at += len(data)
+                    yield data
+                answer.close()
+                if at >= total or at == before or stopped():
+                    return
+                size = min(size * 2, LARGEST_PART)
+                answer = part(at, size)
+        finally:
+            answer.close()
+            ydl.close()
+
+    return Response(pour(), status=206, content_type=content_type, headers={
+        "Accept-Ranges": "bytes",
+        "Content-Range": f"bytes {first}-{total - 1}/{total}",
+        "Content-Length": str(total - first),
+    })
+
+
 @app.get("/api/jobs/<job_id>/video")
 def job_video(job_id):
     job = find(jobs, job_id)
@@ -828,6 +878,8 @@ def job_video(job_id):
             preview = preview_of(job["_key"], lookup(job["_key"])[job["_index"]])
         except Exception:
             abort(404)
+        if SITE:  # YouTube's addresses only work for the computer that asked for them
+            return relay(preview, "video/mp4")
         answer = redirect(preview["url"])
         answer.headers.update({"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
         return answer
@@ -922,55 +974,11 @@ def cancel_clip(clip_id):
 
 @app.get("/api/clips/<clip_id>/stream/<int:n>")
 def clip_stream(clip_id, n):
-    """Hand ffmpeg part of an online video.
-
-    YouTube slows one long request to a crawl but answers short ones at full speed,
-    so this turns ffmpeg's long request into a series of short ones.
-    """
+    """Hand ffmpeg part of an online video."""
     clip = find(clips, clip_id)
     if clip["state"] != "working" or n >= len(clip["_streams"]):
         abort(404)
-    stream = clip["_streams"][n]
-    asked = re.match(r"bytes=(\d+)-", request.headers.get("Range") or "")
-    first = int(asked[1]) if asked else 0
-    ydl = yt_dlp.YoutubeDL(ydl_options())
-
-    def part(at, size):
-        headers = {**(stream.get("http_headers") or {}), "Range": f"bytes={at}-{at + size - 1}"}
-        return ydl.urlopen(Request(stream["url"], headers=headers))
-
-    try:
-        opening = part(first, FIRST_PART)
-        total = int(opening.headers["Content-Range"].rsplit("/", 1)[1])
-    except HTTPError as error:
-        ydl.close()
-        return Response(status=error.status if error.status in (403, 416) else 502)
-    except Exception:
-        ydl.close()
-        return Response(status=502)
-
-    def pour():
-        answer, at, size = opening, first, FIRST_PART
-        try:
-            while True:
-                before = at
-                while data := answer.read(1 << 16):
-                    at += len(data)
-                    yield data
-                answer.close()
-                if at >= total or at == before or clip["_cancel"]:
-                    return
-                size = min(size * 2, LARGEST_PART)
-                answer = part(at, size)
-        finally:
-            answer.close()
-            ydl.close()
-
-    return Response(pour(), status=206, content_type="application/octet-stream", headers={
-        "Accept-Ranges": "bytes",
-        "Content-Range": f"bytes {first}-{total - 1}/{total}",
-        "Content-Length": str(total - first),
-    })
+    return relay(clip["_streams"][n], "application/octet-stream", lambda: clip["_cancel"])
 
 
 @app.get("/api/clips/<clip_id>/file")
@@ -998,4 +1006,4 @@ if __name__ == "__main__":
     if "--open" in sys.argv:
         threading.Timer(1, webbrowser.open, [address]).start()
     # The small send buffer keeps an online clip from fetching far more video than it uses.
-    serve(app, host="127.0.0.1", port=PORT, threads=16, outbuf_high_watermark=1 << 20)
+    serve(app, host="127.0.0.1", port=PORT, threads=32 if SITE else 16, outbuf_high_watermark=1 << 20)

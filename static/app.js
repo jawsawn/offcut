@@ -4,7 +4,8 @@ const $ = (id) => document.getElementById(id);
 const MIN_CLIP = 0.1;
 const POLL_MS = 400;
 // On GitHub Pages this page has no server of its own, so it uses the Offcut app running on this computer.
-const HOSTED = !["localhost", "127.0.0.1"].includes(location.hostname);
+const HOSTED = location.hostname.endsWith(".github.io");
+const ON_THIS_PC = HOSTED || ["localhost", "127.0.0.1"].includes(location.hostname);
 const APP = HOSTED ? "http://127.0.0.1:5077" : "";
 
 const video = $("video");
@@ -32,7 +33,8 @@ async function api(path, method = "GET", data) {
     });
   } catch {
     connect();
-    throw new Error("Offcut isn't running. Open start.bat, then try again.");
+    throw new Error(ON_THIS_PC ? "Offcut isn't running. Open start.bat, then try again."
+      : "Can't reach the Offcut server. Try again in a minute.");
   }
   if (response.status === 204) return null;
   const answer = await response.json().catch(() => ({}));

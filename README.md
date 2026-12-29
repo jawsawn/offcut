@@ -14,6 +14,18 @@ https://jawsawn.github.io/offcut/ shows the same page. GitHub Pages can't downlo
 
 If you fork this, change `HOSTED_PAGE` in `app.py` to your own Pages address, and the download link in `static/index.html`. Offcut turns away every other website.
 
+## Put it on your own server (Oracle Cloud Free Tier)
+
+With a server there's nothing to run on your PC, and it works on your phone too. It's private: you need a password to open it.
+
+1. Run `server\make-setup.bat` and choose a password. It writes `server\my-setup.sh`.
+2. In Oracle Cloud, create an instance with **Ubuntu 24.04** and an **Always Free** shape. `VM.Standard.A1.Flex` with 2 OCPUs and 12 GB is best. `VM.Standard.E2.1.Micro` works, but Exact cuts are slow.
+3. Give it a public IPv4 address, and add `my-setup.sh` as the cloud-init script under the advanced options.
+4. In the subnet's security list, allow TCP ports 80 and 443 from `0.0.0.0/0`.
+5. After about 5 minutes, open `https://1-2-3-4.sslip.io`, using your server's IP address with dashes. The user name is `offcut`.
+
+YouTube often treats servers as bots, so it may refuse to work there even when it works on your PC.
+
 ## If downloads stop working
 
 These sites change often. Run `update.bat`, then start Offcut again.

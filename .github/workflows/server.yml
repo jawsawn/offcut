@@ -1,0 +1,37 @@
+name: Test server setup
+
+on:
+  push:
+    paths: ["server/setup.sh", ".github/workflows/server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run setup.sh with a throwaway password
+        run: |
+          pip install -q --break-system-packages bcrypt
+          echo "PW=$(openssl rand -hex 12)" >> "$GITHUB_ENV"
+          PW=$(tail -1 "$GITHUB_ENV" | cut -d= -f2)
+          PW=$PW python3 - <<'PY'
+          import bcrypt, os
+          s = open("server/setup.sh").read()
+          open("/tmp/setup.sh", "w").write(s.replace("__PASSWORD_HASH__", bcrypt.hashpw(os.environ["PW"].encode(), bcrypt.gensalt(12)).decode()))
+          PY
+          echo "127.0.0.1 offcut.test" | sudo tee -a /etc/hosts
+          sudo git config --global --add safe.directory '*'
+          sudo OFFCUT_ADDRESS=offcut.test OFFCUT_TLS=internal OFFCUT_SOURCE="file://$PWD" bash /tmp/setup.sh
+      - name: Check it
+        run: python3 server/check.py https://offcut.test "$PW"
+      - if: always()
+        run: sudo journalctl -u offcut -u caddy --no-pager | tail -40
